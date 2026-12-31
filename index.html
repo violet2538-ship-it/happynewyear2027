@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>2027 새해 복 많이 받으세요!</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+    body, html {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      font-family: 'Pretendard', sans-serif;
+      background: linear-gradient(180deg, #ff9a8b 0%, #ff6a88 45%, #ff99ac 100%);
+    }
+    #canvas-container { position: fixed; inset: 0; z-index: 1; }
+
+    /* 시작 오버레이 */
+    #start-overlay {
+      position: fixed; inset: 0; z-index: 20;
+      background: rgba(20, 14, 28, 0.72);
+      backdrop-filter: blur(8px);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      color: #fff; text-align: center; padding: 20px;
+      transition: opacity 0.4s ease;
+    }
+    #start-btn {
+      padding: 18px 36px; font-size: 1.2rem; font-weight: 800;
+      color: #2b102f; background: #ffd166;
+      border: none; border-radius: 999px; cursor: pointer;
+      box-shadow: 0 10px 25px rgba(255, 209, 102, 0.45);
+      transition: transform 0.15s ease;
+    }
+    #start-btn:active { transform: scale(0.94); }
+
+    /* 상단 동숲 스타일 말풍선 (테두리 없음, 배경만) */
+    #dialog-box {
+      position: fixed; top: 5.5%; left: 50%; transform: translateX(-50%) scale(0.88);
+      z-index: 10; width: min(90vw, 480px);
+      background: rgba(255, 253, 245, 0.94); color: #3d2c2e;
+      border: none; border-radius: 26px;
+      padding: 20px 24px 16px;
+      box-shadow: 0 12px 30px rgba(89, 25, 45, 0.25);
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    #dialog-box.visible {
+      opacity: 1; transform: translateX(-50%) scale(1); pointer-events: auto;
+    }
+    #speaker-tag {
+      position: absolute; top: -13px; left: 22px;
+      background: #ff4d6d; color: #fff;
+      font-size: 0.8rem; font-weight: 800;
+      padding: 3px 13px; border-radius: 999px;
+      box-shadow: 0 4px 10px rgba(255, 77, 109, 0.3);
+    }
+    #dialog-text {
+      font-size: 19px; font-weight: 800; line-height: 1.55;
+      min-height: 3.6em; word-break: keep-all;
+    }
+    #replay-hint {
+      margin-top: 8px; text-align: right;
+      font-size: 0.78rem; font-weight: 700; color: #ff758f;
+      animation: bounce 1.2s infinite;
+    }
+    @keyframes bounce {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-3px); }
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div id="start-overlay">
+    <p style="font-size: 0.95rem; opacity: 0.85; margin-bottom: 14px;">🔊 소리를 켜면 양 떼가 재잘거립니다</p>
+    <button id="start-btn">🐑 눌러서 새해 인사 받기</button>
+  </div>
+
+  <div id="dialog-box" onclick="triggerRun()">
+    <div id="speaker-tag">복양 떼 (2027)</div>
+    <div id="dialog-text"></div>
+    <div id="replay-hint">터치해서 다른 덕담 듣기 ▼</div>
+  </div>
+
+  <script>
+    // ==========================================
+    // 1. 동물의 숲 스타일 '우댜댜댜' 음성 합성기
+    // ==========================================
+    let audioCtx = null;
+
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function playAnimaleseSyllable(char) {
+      if (!audioCtx) return;
+      if (char === ' ' || char === '\n' || char === '.' || char === ',') return;
+
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const filter = audioCtx.createBiquadFilter();
+
+      const code = char.charCodeAt(0);
+      const baseFreq = 490 + (code % 11) * 28 + (Math.random() * 45 - 20);
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.25, now + 0.045);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.95, now + 0.085);
+
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1150, now);
+      filter.Q.setValueAtTime(2.4, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.16, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      osc.start(now);
+      osc.stop(now + 0.095);
+    }
+
+    function playFootstep() {
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(165 + Math.random() * 55, now);
+      osc.frequency.exponentialRampToValueAtTime(60, now + 0.045);
+
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.055);
+    }
+
+    function playBoopSound() {
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(820, now + 0.12);
+
+      gain.gain.setValueAtTime(0.22, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.16);
+    }
+
+    // ==========================================
+    // 2. Three.js 로우폴리곤 3D 씬 & 2등신 양 떼 생성
+    // ==========================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0xff8fa3, 0.015);
+
+    const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 200);
+    camera.position.set(0, 2.3, 7.6);
+    camera.lookAt(0, 1.9, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    container.appendChild(renderer.domElement);
+
+    const hemiLight = new THREE.HemisphereLight(0xfff5f7, 0xd96b8a, 1.08);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff0d6, 0.92);
+    dirLight.position.set(8, 18, 12);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    // 로우폴리곤 바닥
+    const groundGeo = new THREE.PlaneGeometry(160, 160, 32, 32);
+    groundGeo.rotateX(-Math.PI / 2);
+    const posAttr = groundGeo.attributes.position;
+    for (let i = 0; i < posAttr.count; i++) {
+      const x = posAttr.getX(i);
+      const z = posAttr.getZ(i);
+      const hill = Math.abs(x) > 7 ? (Math.sin(x * 0.25) * Math.cos(z * 0.25) * 1.5) : 0;
+      posAttr.setY(i, hill);
+    }
+    groundGeo.computeVertexNormals();
+    const ground = new THREE.Mesh(
+      groundGeo,
+      new THREE.MeshStandardMaterial({ color: 0xfff5f7, flatShading: true, roughness: 0.9 })
+    );
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // 주변 로우폴리곤 나무
+    function createLowPolyTree(x, z) {
+      const tree = new THREE.Group();
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.25, 0.35, 1.2, 5),
+        new THREE.MeshStandardMaterial({ color: 0x6d4c41, flatShading: true })
+      );
+      trunk.position.y = 0.6;
+      tree.add(trunk);
+
+      const colors = [0xffccd5, 0xffb3c1, 0xfff0f3];
+      for (let i = 0; i < 3; i++) {
+        const cone = new THREE.Mesh(
+          new THREE.ConeGeometry(1.5 - i * 0.32, 1.8, 6),
+          new THREE.MeshStandardMaterial({ color: colors[i], flatShading: true })
+        );
+        cone.position.y = 1.7 + i * 0.95;
+        tree.add(cone);
+      }
+      tree.position.set(x, 0, z);
+      scene.add(tree);
+    }
+
+    for (let z = -65; z <= 5; z += 12) {
+      createLowPolyTree(-10 - Math.random() * 6, z);
+      createLowPolyTree(10 + Math.random() * 6, z);
+    }
+
+    // 2등신 직립 보행 로우폴리곤 양 팩토리 함수
+    const faceMat = new THREE.MeshStandardMaterial({ color: 0xfff1e6, flatShading: true, roughness: 0.6 });
+    const hornMat = new THREE.MeshStandardMaterial({ color: 0xffd166, flatShading: true, metalness: 0.2, roughness: 0.4 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x2b2d42, flatShading: true });
+    const blushMat = new THREE.MeshStandardMaterial({ color: 0xff4d6d, flatShading: true });
+    const eyeSparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+    function createBipedalChibiSheep(woolHex) {
+      const group = new THREE.Group();
+      const woolMat = new THREE.MeshStandardMaterial({ color: woolHex, flatShading: true, roughness: 0.8 });
+
+      // 1) 통통한 2등신 하체/몸통 (세로로 선 복슬복슬한 몸)
+      const torso = new THREE.Mesh(new THREE.IcosahedronGeometry(0.82, 1), woolMat);
+      torso.scale.set(0.95, 1.05, 0.85);
+      torso.position.set(0, 1.08, 0);
+      torso.castShadow = true;
+      group.add(torso);
+
+      // 2) 두 발로 걷는 짧은 다리 2개
+      const legGeo = new THREE.CylinderGeometry(0.16, 0.14, 0.58, 5);
+      const leftLeg = new THREE.Mesh(legGeo, darkMat);
+      leftLeg.position.set(-0.3, 0.29, 0.05);
+      group.add(leftLeg);
+
+      const rightLeg = new THREE.Mesh(legGeo, darkMat);
+      rightLeg.position.set(0.3, 0.29, 0.05);
+      group.add(rightLeg);
+
+      // 3) 짧은 팔 2개 (만세/달리기 흔들기용)
+      const armGeo = new THREE.CylinderGeometry(0.12, 0.14, 0.52, 5);
+      const leftArm = new THREE.Mesh(armGeo, faceMat);
+      leftArm.position.set(-0.82, 1.18, 0.12);
+      leftArm.rotation.z = 0.45;
+      group.add(leftArm);
+
+      const rightArm = new THREE.Mesh(armGeo, faceMat);
+      rightArm.position.set(0.82, 1.18, 0.12);
+      rightArm.rotation.z = -0.45;
+      group.add(rightArm);
+
+      // 4) 커다란 2등신 머리 그룹
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 2.28, 0.1);
+
+      const headMesh = new THREE.Mesh(new THREE.DodecahedronGeometry(0.88, 0), faceMat);
+      headMesh.scale.set(1.02, 0.94, 0.98);
+      headGroup.add(headMesh);
+
+      // 정수리 솜털 모자
+      const crownWool = new THREE.Mesh(new THREE.IcosahedronGeometry(0.66, 0), woolMat);
+      crownWool.position.set(0, 0.68, -0.05);
+      crownWool.scale.set(1.25, 0.68, 1.1);
+      headGroup.add(crownWool);
+
+      // 뿔, 귀, 눈, 볼터치
+      [-1, 1].forEach(side => {
+        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.62, 5), hornMat);
+        horn.position.set(side * 0.62, 0.62, -0.1);
+        horn.rotation.z = -side * 0.55;
+        horn.rotation.x = -0.2;
+        headGroup.add(horn);
+
+        const ear = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.16, 0.22), faceMat);
+        ear.position.set(side * 0.88, 0.14, -0.02);
+        ear.rotation.z = -side * 0.3;
+        headGroup.add(ear);
+
+        const eye = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), darkMat);
+        eye.position.set(side * 0.36, 0.08, 0.78);
+        headGroup.add(eye);
+
+        const eyeSpark = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), eyeSparkMat);
+        eyeSpark.position.set(side * 0.39, 0.13, 0.89);
+        headGroup.add(eyeSpark);
+
+        const cheek = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 6), blushMat);
+        cheek.rotation.x = Math.PI / 2;
+        cheek.position.set(side * 0.48, -0.15, 0.72);
+        headGroup.add(cheek);
+      });
+
+      const nose = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), blushMat);
+      nose.position.set(0, -0.12, 0.88);
+      headGroup.add(nose);
+
+      group.add(headGroup);
+
+      return { group, headGroup, leftLeg, rightLeg, leftArm, rightArm };
+    }
+
+    // 양 떼 생성 (총 25마리: 0번이 정면 얼굴 밀착 리더, 나머지는 양옆/후방 군단)
+    const flock = [];
+    const woolPalette = [0xff6b8b, 0xff8fa3, 0xffffff, 0xffe5ec, 0xffccd5];
+    const TOTAL_SHEEP = 25;
+
+    for (let i = 0; i < TOTAL_SHEEP; i++) {
+      const isLeader = (i === 0);
+      const color = isLeader ? 0xff6b8b : woolPalette[i % woolPalette.length];
+      const sheepObj = createBipedalChibiSheep(color);
+
+      // 도착 지점 & 출발 지점 배치
+      let startX, startZ, targetX, targetZ, scale;
+      if (isLeader) {
+        // 정중앙 카메라 코앞까지 얼굴 밀착!
+        startX = 0;
+        startZ = -45;
+        targetX = 0;
+        targetZ = 5.45;
+        scale = 1.05;
+      } else {
+        // 화면 좌우와 뒤쪽을 빈틈없이 메우는 양 떼 대형
+        const row = Math.floor((i - 1) / 6); // 0~3열
+        const col = (i - 1) % 6;
+        const spreadX = (col - 2.5) * 2.15 + (Math.random() - 0.5) * 0.9;
+        // 정중앙 리더를 가리지 않도록 1열 중앙은 살짝 옆으로 벌림
+        targetX = Math.abs(spreadX) < 1.3 && row === 0 ? spreadX * 1.9 : spreadX;
+        targetZ = 3.2 - row * 2.1 + (Math.random() - 0.5) * 0.8;
+
+        startX = targetX * 1.6;
+        startZ = -46 - row * 4.5 - Math.random() * 8;
+        scale = 0.88 + Math.random() * 0.22;
+      }
+
+      sheepObj.group.scale.setScalar(scale);
+      sheepObj.group.position.set(startX, 0, startZ);
+      scene.add(sheepObj.group);
+
+      flock.push({
+        ...sheepObj,
+        isLeader,
+        startX,
+        startZ,
+        targetX,
+        targetZ,
+        phase: Math.random() * Math.PI * 2,
+        speedMult: isLeader ? 1.0 : (0.9 + Math.random() * 0.22)
+      });
+    }
+
+    // 꽃가루 파티클
+    const particleCount = 100;
+    const pGeo = new THREE.OctahedronGeometry(0.12, 0);
+    const pColors = [0xffd166, 0xff4d6d, 0xffffff, 0x06d6a0];
+    const particles = [];
+    for (let i = 0; i < particleCount; i++) {
+      const pMat = new THREE.MeshBasicMaterial({ color: pColors[i % pColors.length] });
+      const mesh = new THREE.Mesh(pGeo, pMat);
+      mesh.position.set(
+        (Math.random() - 0.5) * 28,
+        Math.random() * 14,
+        (Math.random() - 0.5) * 35
+      );
+      scene.add(mesh);
+      particles.push({
+        mesh,
+        speedY: 0.02 + Math.random() * 0.04,
+        rotSpeed: (Math.random() - 0.5) * 0.1
+      });
+    }
+
+    // ==========================================
+    // 3. 우다다다 돌진 & 얼굴 밀착 상태 머신
+    // ==========================================
+    const messages = [
+      "우다다다!! 도착했다 메에~!\n2027년 새해 복 듬뿍듬뿍 받아가라 메에!!",
+      "메에에에!! 2027년에는 하는 일마다 대박 나고,\n통장 잔고도 복슬복슬 불어나라 메에~!",
+      "헉헉... 다 같이 뛰어왔더니 숨차다 메에!\n올해도 아프지 말고 행복한 일만 가득하자 메에!!"
+    ];
+    let msgIndex = 0;
+
+    let state = 'idle'; // 'idle' | 'running' | 'closeUp'
+    let runProgress = 0;
+    let stepTimer = 0;
+    let typingTimer = null;
+
+    function triggerRun() {
+      initAudio();
+      if (state === 'running') return;
+
+      const box = document.getElementById('dialog-box');
+      box.classList.remove('visible');
+      if (typingTimer) clearInterval(typingTimer);
+
+      flock.forEach(s => {
+        s.group.position.set(s.startX, 0, s.startZ);
+        s.group.rotation.set(0, 0, 0);
+        s.headGroup.rotation.set(0, 0, 0);
+      });
+
+      runProgress = 0;
+      stepTimer = 0;
+      state = 'running';
+    }
+
+    function startCloseUpSpeech() {
+      state = 'closeUp';
+      playBoopSound();
+      cameraShake = 0.28;
+
+      const box = document.getElementById('dialog-box');
+      const textEl = document.getElementById('dialog-text');
+      textEl.innerHTML = '';
+      box.classList.add('visible');
+
+      const currentMsg = messages[msgIndex % messages.length];
+      msgIndex++;
+
+      let charIdx = 0;
+      typingTimer = setInterval(() => {
+        if (charIdx >= currentMsg.length) {
+          clearInterval(typingTimer);
+          return;
+        }
+        const ch = currentMsg[charIdx];
+        textEl.innerHTML += ch === '\n' ? '<br/>' : ch;
+        playAnimaleseSyllable(ch);
+        charIdx++;
+      }, 65);
+    }
+
+    document.getElementById('start-btn').addEventListener('click', () => {
+      const overlay = document.getElementById('start-overlay');
+      overlay.style.opacity = '0';
+      setTimeout(() => overlay.style.display = 'none', 400);
+      triggerRun();
+    });
+
+    // ==========================================
+    // 4. 애니메이션 루프
+    // ==========================================
+    const clock = new THREE.Clock();
+    let cameraShake = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = clock.getDelta();
+      const elapsed = clock.getElapsedTime();
+
+      particles.forEach(p => {
+        p.mesh.position.y -= p.speedY;
+        p.mesh.rotation.x += p.rotSpeed;
+        p.mesh.rotation.y += p.rotSpeed;
+        if (p.mesh.position.y < 0) p.mesh.position.y = 14;
+      });
+
+      if (state === 'running') {
+        runProgress += dt / 1.55;
+
+        flock.forEach(s => {
+          const p = Math.min(runProgress * s.speedMult, 1);
+          s.group.position.x = s.startX + (s.targetX - s.startX) * p;
+          s.group.position.z = s.startZ + (s.targetZ - s.startZ) * p;
+
+          if (p < 1) {
+            // 두 발로 깡총깡총 우다다다 달리기
+            s.group.position.y = Math.abs(Math.sin(elapsed * 26 + s.phase)) * 0.45;
+            s.group.rotation.z = Math.sin(elapsed * 22 + s.phase) * 0.16;
+            s.group.rotation.x = 0.14;
+
+            // 두 다리 교차 스텝
+            s.leftLeg.rotation.x = Math.sin(elapsed * 34 + s.phase) * 1.05;
+            s.rightLeg.rotation.x = -Math.sin(elapsed * 34 + s.phase) * 1.05;
+
+            // 두 팔 파닥파닥
+            s.leftArm.rotation.x = -Math.sin(elapsed * 34 + s.phase) * 0.9;
+            s.rightArm.rotation.x = Math.sin(elapsed * 34 + s.phase) * 0.9;
+          } else {
+            s.group.position.set(s.targetX, 0, s.targetZ);
+            s.group.rotation.set(0, 0, 0);
+            s.leftLeg.rotation.x = 0;
+            s.rightLeg.rotation.x = 0;
+          }
+        });
+
+        stepTimer += dt;
+        if (stepTimer > 0.065) {
+          playFootstep();
+          stepTimer = 0;
+        }
+
+        if (runProgress >= 1.08) {
+          flock.forEach(s => {
+            s.group.position.set(s.targetX, 0, s.targetZ);
+            s.group.rotation.set(0, 0, 0);
+            s.leftLeg.rotation.x = 0;
+            s.rightLeg.rotation.x = 0;
+          });
+          startCloseUpSpeech();
+        }
+      } else if (state === 'closeUp') {
+        flock.forEach(s => {
+          // 리더는 코앞에서 고개 갸웃갸웃, 뒤의 양 떼는 신나게 방방 뛰며 팔 흔들기
+          if (s.isLeader) {
+            s.group.position.y = Math.sin(elapsed * 5) * 0.04;
+            s.headGroup.rotation.z = Math.sin(elapsed * 4.2) * 0.16;
+            s.headGroup.rotation.y = Math.sin(elapsed * 2.5) * 0.08;
+            s.headGroup.position.y = 2.28 + Math.abs(Math.sin(elapsed * 14)) * 0.05;
+            s.leftArm.rotation.z = 0.6 + Math.sin(elapsed * 10) * 0.25;
+            s.rightArm.rotation.z = -0.6 - Math.sin(elapsed * 10) * 0.25;
+          } else {
+            s.group.position.y = Math.abs(Math.sin(elapsed * 7 + s.phase)) * 0.24;
+            s.headGroup.rotation.z = Math.sin(elapsed * 5 + s.phase) * 0.15;
+            s.leftArm.rotation.z = 0.8 + Math.sin(elapsed * 12 + s.phase) * 0.4;
+            s.rightArm.rotation.z = -0.8 - Math.sin(elapsed * 12 + s.phase) * 0.4;
+          }
+        });
+      }
+
+      if (cameraShake > 0.001) {
+        camera.position.x = (Math.random() - 0.5) * cameraShake;
+        camera.position.y = 2.3 + (Math.random() - 0.5) * cameraShake;
+        cameraShake *= 0.85;
+      } else {
+        camera.position.x = 0;
+        camera.position.y = 2.3;
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
